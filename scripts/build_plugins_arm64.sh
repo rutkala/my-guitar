@@ -78,7 +78,9 @@ pkg_config_libdir = '$PREFIX/lib/pkgconfig'
 EOF
 
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
-MESON_OPTS="--cross-file $PWD/build/android_cross.txt --buildtype=release -Dtests=disabled -Dtools=disabled -Ddocs=disabled"
+MESON_OPTS="--cross-file $PWD/build/android_cross.txt --buildtype=release --prefix $PREFIX -Dtests=disabled -Dtools=disabled -Ddocs=disabled"
+# --prefix is essential: without it meson install writes to /usr/local
+# (CI run 9: Permission denied on /usr/local/lib/libserd-0.so).
 # NOTE: no -Dbenchmarks — serd has no such option (CI run 8, meson 1.10).
 # serd + zix first, then sord, then sratom (dependency order).
 for lib in serd zix sord sratom; do
