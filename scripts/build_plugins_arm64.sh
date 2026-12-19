@@ -78,16 +78,37 @@ pkg_config_libdir = '$PREFIX/lib/pkgconfig'
 EOF
 
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
-MESON_OPTS="--cross-file $PWD/build/android_cross.txt --buildtype=release --prefix $PREFIX -Dtests=disabled -Dtools=disabled -Ddocs=disabled"
 # --prefix is essential: without it meson install writes to /usr/local
 # (CI run 9: Permission denied on /usr/local/lib/libserd-0.so).
 # NOTE: no -Dbenchmarks — serd has no such option (CI run 8, meson 1.10).
+# Each lib has a different set of meson options (zix has no "tools" —
+# CI run 10). meson_setup retries, dropping the option meson rejects,
+# instead of guessing each lib's options.
+meson_setup() {
+  local lib="$1" opts="--cross-file $PWD/build/android_cross.txt --buildtype=release --prefix $PREFIX -Dtests=disabled -Dtools=disabled -Ddocs=disabled"
+  local dir="$PWD/build/meson-$lib"
+  for _ in 1 2 3 4 5; do
+    rm -rf "$dir"
+    if meson setup $opts "$dir" "third_party/$lib" 2>&1 | tee "$dir.log"; then
+      return 0
+    fi
+    local bad
+    bad=$(grep -o 'Unknown option: "[^"]*"' "$dir.log" | head -1 | sed 's/Unknown option: "//; s/"//')
+    if [ -z "$bad" ]; then
+      echo "ERROR: meson setup failed for $lib for another reason (see log above)"
+      return 1
+    fi
+    echo "meson: $lib has no option '$bad' — retrying without it"
+    opts="${opts// -D$bad=disabled/}"
+  done
+  echo "ERROR: meson setup failed for $lib after retries"
+  return 1
+}
 # serd + zix first, then sord, then sratom (dependency order).
 for lib in serd zix sord sratom; do
   if [ ! -f "$PREFIX/lib/lib${lib}-0.a" ] && [ ! -f "$PREFIX/lib/pkgconfig/${lib}-0.pc" ]; then
     echo "== meson: $lib =="
-    rm -rf "$PWD/build/meson-$lib"
-    meson setup $MESON_OPTS "$PWD/build/meson-$lib" "third_party/$lib"
+    meson_setup "$lib"
     meson compile -C "$PWD/build/meson-$lib"
     meson install -C "$PWD/build/meson-$lib"
   else
