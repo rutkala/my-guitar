@@ -1,0 +1,22 @@
+# Android / Gradle
+*.iml
+.gradle/
+local.properties
+build/
+app/build/
+**/build/
+*.apk
+*.aab
+# NDK / CMake
+.externalNativeBuild/
+cxx/
+# Vendored native deps (fetched by scripts/fetch_deps.sh, not committed)
+third_party/lilv/
+third_party/serd/
+third_party/sord/
+third_party/GxPlugins.lv2/
+third_party/GuitarRackCraft/
+# macOS / editor
+.DS_Store
+.idea/
+*.swp

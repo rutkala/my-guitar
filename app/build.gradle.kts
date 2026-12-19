@@ -1,0 +1,91 @@
+// my-guitar native app — MOD-SOUND-001 first slice.
+// minSdk 26 (Android 8.0, matches GuitarRackCraft), targetSdk 35.
+// arm64-v8a only in v1. Oboe via Prefab. lilv is linked from the
+// vendored build in third_party (see CMakeLists.txt); if it is absent
+// the C++ host compiles as a stub and the app runs dry-only.
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.myguitar.app"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.myguitar.app"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0-sound-slice-1"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            // NDK 28.2.13676358 — 16 KB page alignment by default.
+            version = "28.2.13676358"
+            abiFilters += "arm64-v8a"
+        }
+
+        externalNativeBuild {
+            cmake {
+                cppFlags += "-std=c++17"
+                // Set -DMYGUITAR_WITH_LILV=ON once lilv/serd/sord are
+                // vendored (scripts/fetch_deps.sh). Default OFF = dry-only stub.
+                arguments += "-DMYGUITAR_WITH_LILV=OFF"
+            }
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        prefab = true
+    }
+
+    composeOptions {
+        kotlinCompilerExtensionVersion = "2.0.20"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
+    implementation(composeBom)
+    androidTestImplementation(composeBom)
+
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.activity:activity-compose:1.9.2")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.5")
+    // Oboe low-latency audio, via Prefab (Apache-2.0).
+    implementation("com.google.oboe:oboe:1.9.0")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+}

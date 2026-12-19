@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive launcher icon foreground: a simple guitar-pick shape on a
+     dark background. Added for CI: AndroidManifest references
+     @mipmap/ic_launcher and the build fails (AAPT link) without it.
+     Replace with a proper icon before Play Store release. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#1B1B1B"
+        android:pathData="M0,0h108v108H0z" />
+    <path
+        android:fillColor="#E8B34B"
+        android:pathData="M54,14 C74,14 90,30 90,50 C90,74 70,94 54,94 C38,94 18,74 18,50 C18,30 34,14 54,14 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,34 L54,74 M40,44 L68,44 M40,54 L68,54 M40,64 L68,64"
+        android:strokeWidth="4"
+        android:strokeColor="#1B1B1B" />
+</vector>

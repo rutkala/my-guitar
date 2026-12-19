@@ -1,0 +1,60 @@
+// JNI bridge — implements the native methods declared in AudioEngine.kt.
+// Keep this thin: no allocation, no file I/O here; the engine owns state.
+#include <jni.h>
+
+#include <vector>
+
+#include "audio_engine.h"
+
+namespace {
+myguitar::AudioEngine g_engine;
+}
+
+extern "C" {
+
+JNIEXPORT jboolean JNICALL
+Java_com_myguitar_app_AudioEngine_nativeStart(JNIEnv*, jobject) {
+    return g_engine.start() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_myguitar_app_AudioEngine_nativeStop(JNIEnv*, jobject) {
+    g_engine.stop();
+}
+
+JNIEXPORT void JNICALL
+Java_com_myguitar_app_AudioEngine_nativePluck(JNIEnv*, jobject, jint stringIndex,
+                                              jdouble frequencyHz,
+                                              jfloat velocity) {
+    g_engine.pluck(static_cast<int>(stringIndex),
+                   static_cast<double>(frequencyHz),
+                   static_cast<float>(velocity));
+}
+
+JNIEXPORT void JNICALL
+Java_com_myguitar_app_AudioEngine_nativeSetElectric(JNIEnv*, jobject,
+                                                    jboolean electric) {
+    g_engine.setMode(electric == JNI_TRUE ? myguitar::ChainMode::kElectric
+                                          : myguitar::ChainMode::kDry);
+}
+
+JNIEXPORT void JNICALL
+Java_com_myguitar_app_AudioEngine_nativeSetIr(JNIEnv* env, jobject,
+                                              jfloatArray ir) {
+    const jsize n = env->GetArrayLength(ir);
+    std::vector<float> vec(static_cast<std::size_t>(n));
+    env->GetFloatArrayRegion(ir, 0, n, vec.data());
+    g_engine.setIr(vec);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_myguitar_app_AudioEngine_nativeXrunCount(JNIEnv*, jobject) {
+    return g_engine.xrunCount();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_myguitar_app_AudioEngine_nativeStatusText(JNIEnv* env, jobject) {
+    return env->NewStringUTF(g_engine.statusText().c_str());
+}
+
+}  // extern "C"
