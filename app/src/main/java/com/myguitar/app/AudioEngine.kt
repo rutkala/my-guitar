@@ -17,10 +17,14 @@ class AudioEngine {
     external fun nativeSetIr(ir: FloatArray)
     external fun nativeXrunCount(): Int
     external fun nativeStatusText(): String
+    external fun nativeSetCabBypassed(bypassed: Boolean)
+    external fun nativeLatencyMs(): Int
 
     fun start(): Boolean = nativeStart()
     fun stop() = nativeStop()
     fun pluck(stringIndex: Int, frequencyHz: Double, velocity: Float = 1f) =
         nativePluck(stringIndex, frequencyHz, velocity)
     fun setElectric(electric: Boolean) = nativeSetElectric(electric)
+    fun setCabBypassed(bypassed: Boolean) = nativeSetCabBypassed(bypassed)
+    fun latencyMs(): Int = nativeLatencyMs()
 }

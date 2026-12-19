@@ -20,28 +20,37 @@ float PluginChain::softClip(float x) const {
 void PluginChain::process(float* data, int n) {
     if (mode_ == ChainMode::kDry) {
         // Dry: just the limiter (strums must not clip).
-        for (int i = 0; i < n; ++i) data[i] = softClip(data[i] * 0.9f);
+        for (int i = 0; i < n; ++i) data[i] = softClip(data[i] * 0.85f);
         return;
     }
     // Electric: amp slot, then cab slot, then limiter.
+    // Until a real LV2 amp/cab is loaded, the built-in amp/cab below is
+    // the electric voice on the phone — it is NOT GxBlueAmp / GxUltraCab
+    // DSP, and the UI must say so. It exists so Step 2 can actually
+    // sound while the GxPlugins arm64 build is being proven; when lilv
+    // loads a real plugin, that plugin takes the slot and this fallback
+    // is not used for that slot.
     if (amp_ != nullptr) {
         amp_->process(data, n);
-    } else if (placeholder_) {
-        // PLACEHOLDER ONLY (host test). Simple drive + tone, NOT GxBlueAmp.
+    } else {
+        // Built-in amp: input trim, gentle drive, one-pole tone.
         for (int i = 0; i < n; ++i) {
-            float x = data[i] * placeholderGain_;
+            float x = data[i] * ampInputTrim_ * placeholderGain_;
             x = softClip(x);
             // One-pole low-pass, ~4 kHz at 48 kHz.
             toneState_ += 0.35f * (x - toneState_);
             data[i] = toneState_;
         }
     }
-    if (cab_ != nullptr) {
-        cab_->process(data, n);
-    } else if (placeholder_ && convolver_.hasIr()) {
-        convolver_.process(data, n);
+    if (!cabBypassed_) {
+        if (cab_ != nullptr) {
+            cab_->process(data, n);
+        } else if (convolver_.hasIr()) {
+            convolver_.process(data, n);
+            for (int i = 0; i < n; ++i) data[i] *= cabOutputTrim_;
+        }
     }
-    for (int i = 0; i < n; ++i) data[i] = softClip(data[i] * 0.9f);
+    for (int i = 0; i < n; ++i) data[i] = softClip(data[i] * 0.85f);
 }
 
 ChainStatus PluginChain::status() const {
@@ -51,11 +60,11 @@ ChainStatus PluginChain::status() const {
     s.cabLoaded = cab_ != nullptr;
     s.ampName = amp_ != nullptr ? amp_->name() : "";
     s.cabName = cab_ != nullptr ? cab_->name() : "";
-    if (mode_ == ChainMode::kElectric && amp_ == nullptr && cab_ == nullptr &&
-        !placeholder_) {
-        s.error =
-            "No LV2 amp/cab loaded — playing dry. Build GxBlueAmp + "
-            "GxUltraCab for arm64 (scripts/build_plugins_arm64.sh).";
+    if (mode_ == ChainMode::kElectric && amp_ == nullptr && cab_ == nullptr) {
+        // Built-in amp/cab voice (not GxBlueAmp/GxUltraCab DSP) — the
+        // electric sound on the phone until the LV2 bundles are proven
+        // in CI. Not an error, but the UI must label it as built-in.
+        s.error.clear();
     }
     return s;
 }

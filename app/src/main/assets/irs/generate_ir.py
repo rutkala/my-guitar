@@ -8,12 +8,12 @@ sound-quality claim. Usage: python3 generate_ir.py [out.wav]
 import math, random, struct, sys, wave
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "synthetic-neutral-ir.wav"
-SR, SECONDS = 48000, 0.5
+SR, SECONDS = 48000, 0.12
 random.seed(42)
 frames = []
 for i in range(int(SR * SECONDS)):
-    decay = math.exp(-i / (SR * 0.08))
-    frames.append(int(max(-1.0, min(1.0, random.uniform(-1, 1) * decay)) * 32767))
+    decay = math.exp(-i / (SR * 0.03))
+    frames.append(int(max(-1.0, min(1.0, 0.5 * random.uniform(-1, 1) * decay)) * 32767))
 with wave.open(OUT, "wb") as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
     w.writeframes(b"".join(struct.pack("<h", f) for f in frames))

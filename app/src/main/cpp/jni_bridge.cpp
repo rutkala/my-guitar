@@ -32,6 +32,17 @@ Java_com_myguitar_app_AudioEngine_nativePluck(JNIEnv*, jobject, jint stringIndex
 }
 
 JNIEXPORT void JNICALL
+Java_com_myguitar_app_AudioEngine_nativeSetCabBypassed(JNIEnv*, jobject,
+                                                       jboolean bypassed) {
+    g_engine.setCabBypassed(bypassed == JNI_TRUE);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_myguitar_app_AudioEngine_nativeLatencyMs(JNIEnv*, jobject) {
+    return g_engine.measuredLatencyMs();
+}
+
+JNIEXPORT void JNICALL
 Java_com_myguitar_app_AudioEngine_nativeSetElectric(JNIEnv*, jobject,
                                                     jboolean electric) {
     g_engine.setMode(electric == JNI_TRUE ? myguitar::ChainMode::kElectric

@@ -5,17 +5,14 @@
 # script is in the repo yet — see gradle/actions/setup-gradle below).
 #
 # HONEST SCOPE — read before trusting the APK:
-# - This builds the first-slice skeleton only: Kotlin/Compose UI +
-#   C++17 dry-pluck DSP, Oboe via Prefab, LV2 host as a stub
-#   (MYGUITAR_WITH_LILV=OFF). The GxPlugins (GxBlueAmp / GxUltraCab)
-#   are NOT bundled yet — scripts/build_plugins_arm64.sh still has an
-#   unproven NDK cross-build TODO and exits 1, so it is NOT run here.
-# - The Oboe stream code in audio_engine.cpp is still a commented spec:
-#   start() returns false on Android, so the APK installs and shows the
-#   play screen, but tapping a string does NOT yet produce sound.
-#   Do not present this APK as a working guitar. It proves the project
-#   compiles and links; sound lands when the Oboe code is written
-#   (Step 2 in sound-vst-plan.md) and the plugins are bundled.
+# - Step 2: real Oboe stream (LowLatency, 48 kHz, 2 bursts, XRun
+#   counter) + built-in amp/cab voice with re-measured gain staging.
+#   Tapping a string SHOULD now produce sound on the phone.
+# - The GxPlugins (GxBlueAmp / GxUltraCab) are NOT bundled yet —
+#   scripts/build_plugins_arm64.sh still has an unproven NDK
+#   cross-build TODO and exits 1, so it is NOT run here. Until the
+#   real LV2 bundles are proven in CI, Electric is the built-in
+#   amp + cab voice, NOT GxBlueAmp/GxUltraCab DSP, and the app says so.
 # - If any step fails, the run fails — no fake success, no empty artifact.
 name: Build debug APK
 
@@ -62,7 +59,7 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Build debug APK (dry-only stub, no LV2 plugins bundled)
+      - name: Build debug APK (Step 2: real Oboe, built-in amp/cab, no LV2 plugins bundled yet)
         run: gradle :app:assembleDebug --stacktrace --info
         env:
           ANDROID_HOME: ${{ env.ANDROID_HOME }}

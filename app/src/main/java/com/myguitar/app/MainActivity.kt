@@ -24,8 +24,10 @@ import androidx.compose.ui.unit.dp
 class MainActivity : ComponentActivity() {
     private val engine = AudioEngine()
     private var electric by mutableStateOf(false)
+    private var cabBypassed by mutableStateOf(false)
     private var status by mutableStateOf("Starting…")
     private var xruns by mutableStateOf(0)
+    private var latencyMs by mutableStateOf(0)
 
     // Standard tuning, open strings E2 A2 D3 G3 B3 E4.
     private val openStrings = doubleArrayOf(82.41, 110.0, 146.83, 196.0, 246.94, 329.63)
@@ -36,15 +38,19 @@ class MainActivity : ComponentActivity() {
         electric = prefs.getBoolean("electric", false)
         engine.setElectric(electric)
         val started = engine.start()
+        latencyMs = engine.latencyMs()
+        xruns = engine.nativeXrunCount()
         status = if (started) engine.nativeStatusText()
-                 else "Sound engine not built for Android yet — see README.md. " +
-                      engine.nativeStatusText()
+                 else "Sound engine did not start. " + engine.nativeStatusText()
         setContent {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
-                Text("my-guitar — sound slice 1")
-                Text(if (electric) "Electric (GxBlueAmp + GxUltraCab)" else "Acoustic (dry)")
+                Text("my-guitar — sound slice 2")
+                // Honest label: until a real LV2 bundle loads, Electric is
+                // the built-in amp + cab voice, NOT GxBlueAmp / GxUltraCab
+                // DSP. The status line says which is actually loaded.
+                Text(if (electric) "Electric (built-in amp + cab — GxBlueAmp/GxUltraCab not bundled yet)" else "Acoustic (dry)")
                 Text(status)
-                Text("XRuns: $xruns (measured, 0 = none so far)")
+                Text("XRuns: $xruns (measured) — Latency: ${if (latencyMs > 0) "$latencyMs ms (measured)" else "not measured yet"}")
                 Row {
                     Button(onClick = {
                         electric = !electric
@@ -55,17 +61,27 @@ class MainActivity : ComponentActivity() {
                         Text(if (electric) "Switch to Acoustic" else "Switch to Electric")
                     }
                 }
+                Row {
+                    Button(onClick = {
+                        cabBypassed = !cabBypassed
+                        engine.setCabBypassed(cabBypassed)
+                        status = engine.nativeStatusText()
+                    }) {
+                        Text(if (cabBypassed) "Cab: OFF — tap to turn on" else "Cab: ON — tap to bypass")
+                    }
+                }
                 // Six strings, tap to pluck. Re-pluck replaces the note.
                 openStrings.forEachIndexed { i, freq ->
                     Button(onClick = {
                         engine.pluck(i, freq)
                         xruns = engine.nativeXrunCount()
+                        latencyMs = engine.latencyMs()
                     }) {
                         Text("String ${i + 1} — ${"%.2f".format(freq)} Hz")
                     }
                 }
-                Text("Chain: dry → GxBlueAmp → GxUltraCab → limiter → Oboe")
-                Text("Plugins load only when bundled for arm64 (see README).")
+                Text("Chain: dry → amp → cab → limiter → Oboe")
+                Text("Real GxBlueAmp / GxUltraCab load only when bundled for arm64 (see README).")
             }
         }
     }
