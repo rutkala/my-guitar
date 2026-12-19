@@ -12,6 +12,9 @@ plugins {
 android {
     namespace = "com.myguitar.app"
     compileSdk = 35
+    // NDK 28.2.13676358 — 16 KB page alignment by default.
+    // Must be set on android.ndkVersion (defaultConfig.ndk.version is ignored by AGP).
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.myguitar.app"
@@ -23,8 +26,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            // NDK 28.2.13676358 — 16 KB page alignment by default.
-            version = "28.2.13676358"
             abiFilters += "arm64-v8a"
         }
 

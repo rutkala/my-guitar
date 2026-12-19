@@ -32,7 +32,13 @@ if(MYGUITAR_WITH_LILV)
     target_sources(myguitar_audio PRIVATE lv2_host_lilv.cpp)
     target_compile_definitions(myguitar_audio PRIVATE MYGUITAR_WITH_LILV)
     target_include_directories(myguitar_audio PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/include)
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/include/lilv-0
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/include/serd-0
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/include/sord-0
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/include/sratom-0
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/include/zix-0
+    )
     target_link_libraries(myguitar_audio
         ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/lib/liblilv-0.a
         ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/lib/libsratom-0.a

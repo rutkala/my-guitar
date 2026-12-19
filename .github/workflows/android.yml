@@ -99,15 +99,26 @@ jobs:
 
       - name: Verify plugin bundles and lilv prefix are present
         run: |
-          test -f build/lv2-prefix/lib/liblilv-0.a
-          test -f build/lv2-prefix/lib/libsratom-0.a
-          test -f build/lv2-prefix/lib/libsord-0.a
-          test -f build/lv2-prefix/lib/libserd-0.a
-          test -f build/lv2-prefix/lib/libzix-0.a
-          test -f app/src/main/assets/plugins/GxBlueAmp.lv2/gx_blueamp.so
-          test -f app/src/main/assets/plugins/GxUltraCab.lv2/gx_ultracab.so
+          set -euo pipefail
           ls -la build/lv2-prefix/lib
+          ls -la build/lv2-prefix/include
           ls -la app/src/main/assets/plugins/GxBlueAmp.lv2 app/src/main/assets/plugins/GxUltraCab.lv2
+          for f in \
+            build/lv2-prefix/lib/liblilv-0.a \
+            build/lv2-prefix/lib/libsratom-0.a \
+            build/lv2-prefix/lib/libsord-0.a \
+            build/lv2-prefix/lib/libserd-0.a \
+            build/lv2-prefix/lib/libzix-0.a \
+            build/lv2-prefix/include/lv2/core/lv2.h \
+            build/lv2-prefix/include/lilv-0/lilv/lilv.h \
+            build/lv2-prefix/include/serd-0/serd/serd.h \
+            build/lv2-prefix/include/sord-0/sord/sord.h \
+            build/lv2-prefix/include/sratom-0/sratom/sratom.h \
+            build/lv2-prefix/include/zix-0/zix/zix.h \
+            app/src/main/assets/plugins/GxBlueAmp.lv2/gx_blueamp.so \
+            app/src/main/assets/plugins/GxUltraCab.lv2/gx_ultracab.so; do
+            test -f "$f" || { echo "ERROR: missing required artifact file: $f"; exit 1; }
+          done
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
