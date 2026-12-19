@@ -27,7 +27,7 @@ fi
 
 echo "== lilv (atsushieno Android fork only — upstream lilv has no Android branch) =="
 if [ ! -d "third_party/lilv" ]; then
-  git clone --branch android "https://github.com/atsushieno/lilv" third_party/lilv
+  git clone --branch android --recurse-submodules "https://github.com/atsushieno/lilv" third_party/lilv
 fi
 
 echo "== lilv patches (GuitarRackCraft 3rd_party/patches/lilv, if present) =="

@@ -126,6 +126,11 @@ if [ ! -f "$PREFIX/lib/liblilv-0.a" ]; then
   if [ -d third_party/patches/lilv ]; then
     (cd third_party/lilv && git apply ../patches/lilv/*.patch 2>/dev/null || true)
   fi
+  # lilv's waflib is a git submodule — waf fails with
+  # "Failed to import waf ... Are submodules up to date?" without it
+  # (CI run 12). fetch_deps.sh clones recursively; update here too in
+  # case the checkout predates that.
+  (cd third_party/lilv && git submodule update --init --recursive)
   (cd third_party/lilv && \
     env CC="$CC" CXX="$CXX" AR="$TC/bin/llvm-ar" STRIP="$TC/bin/llvm-strip" \
       RANLIB="$TC/bin/llvm-ranlib" NM="$TC/bin/llvm-nm" LD="$TC/bin/ld.lld" \
