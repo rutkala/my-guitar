@@ -8,12 +8,28 @@ cd "$(dirname "$0")/.."
 mkdir -p third_party
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the NDK 28+ directory}"
 
-echo "== lilv / serd / sord (atsushieno Android forks) =="
-for repo in lilv serd sord; do
+echo "== LV2 headers (header-only) =="
+if [ ! -d "third_party/lv2" ]; then
+  git clone "https://gitlab.com/lv2/lv2.git" third_party/lv2
+fi
+
+echo "== serd / zix / sord / sratom (upstream drobilla, as GuitarRackCraft) =="
+for repo in serd zix sord sratom; do
   if [ ! -d "third_party/$repo" ]; then
-    git clone --branch android "https://github.com/atsushieno/$repo" "third_party/$repo"
+    git clone "https://gitlab.com/drobilla/$repo.git" "third_party/$repo"
   fi
 done
+
+echo "== lilv (atsushieno Android fork only — upstream lilv has no Android branch) =="
+if [ ! -d "third_party/lilv" ]; then
+  git clone --branch android "https://github.com/atsushieno/lilv" third_party/lilv
+fi
+
+echo "== lilv patches (GuitarRackCraft 3rd_party/patches/lilv, if present) =="
+if [ -d "third_party/GuitarRackCraft/3rd_party/patches/lilv" ]; then
+  mkdir -p third_party/patches/lilv
+  cp third_party/GuitarRackCraft/3rd_party/patches/lilv/*.patch third_party/patches/lilv/ 2>/dev/null || true
+fi
 
 echo "== GxPlugins.lv2 (GPL-3.0, first set only) =="
 if [ ! -d "third_party/GxPlugins.lv2" ]; then

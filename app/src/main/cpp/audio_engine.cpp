@@ -68,7 +68,10 @@ bool AudioEngine::start() {
     chain_.init(sampleRate_);
 
     // Buffer = 2 bursts, per the low-latency checklist.
-    const int32_t burst = stream_->getFramesPerBurst();
+    // Oboe 1.9 returns ResultWithValue<T> for these getters.
+    auto burstResult = stream_->getFramesPerBurst();
+    const int32_t burst =
+        burstResult.error() == oboe::Result::OK ? burstResult.value() : 0;
     if (burst > 0) {
         stream_->setBufferSizeInFrames(2 * burst);
         latencyFrames_ = 2 * burst;  // floor: buffer size; refined below
@@ -85,12 +88,15 @@ bool AudioEngine::start() {
     }
 
     // Measured latency (not a copied constant): Oboe's own estimate.
-    const double latencyMs = stream_->calculateLatencyMillis();
+    auto latencyResult = stream_->calculateLatencyMillis();
+    const double latencyMs =
+        latencyResult.error() == oboe::Result::OK ? latencyResult.value() : -1.0;
     if (latencyMs > 0) {
         latencyFrames_ =
             static_cast<int>(std::llround(latencyMs * sampleRate_ / 1000.0));
     }
-    xruns_ = static_cast<int>(stream_->getXRunCount());
+    auto xrunResult = stream_->getXRunCount();
+    xruns_ = xrunResult.error() == oboe::Result::OK ? static_cast<int>(xrunResult.value()) : 0;
     running_ = true;
     LOGI("Oboe started: rate=%d burst=%d latency=%.1fms sharing=%s",
          sampleRate_, static_cast<int>(burst), latencyMs,
@@ -153,14 +159,20 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(
     oboe::AudioStream* /*stream*/, void* audioData, int32_t numFrames) {
     render(static_cast<float*>(audioData), static_cast<int>(numFrames));
     // Refresh the XRun count once per callback — cheap, no allocation.
-    if (stream_) xruns_ = static_cast<int>(stream_->getXRunCount());
+    if (stream_) {
+        auto xr = stream_->getXRunCount();
+        if (xr.error() == oboe::Result::OK) xruns_ = static_cast<int>(xr.value());
+    }
     return oboe::DataCallbackResult::Continue;
 }
 
 void AudioEngine::onErrorBeforeClose(oboe::AudioStream* /*stream*/,
                                      oboe::Result error) {
     LOGE("Oboe error before close: %s", oboe::convertToText(error));
-    if (stream_) xruns_ = static_cast<int>(stream_->getXRunCount());
+    if (stream_) {
+        auto xr = stream_->getXRunCount();
+        if (xr.error() == oboe::Result::OK) xruns_ = static_cast<int>(xr.value());
+    }
 }
 
 void AudioEngine::onErrorAfterClose(oboe::AudioStream* /*stream*/,

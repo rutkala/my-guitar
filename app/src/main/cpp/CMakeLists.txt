@@ -26,12 +26,19 @@ target_link_libraries(myguitar_audio
 )
 
 if(MYGUITAR_WITH_LILV)
-    # Vendored lilv/serd/sord from third_party/ (scripts/fetch_deps.sh).
-    # lv2_host_lilv.cpp is added by that script's CMake fragment; it is
-    # NOT in this repo until lilv is vendored, so this branch fails
-    # loudly rather than silently building a stub and calling it LV2.
+    # lilv stack built by scripts/build_plugins_arm64.sh into
+    # <project>/build/lv2-prefix (liblilv-0.a, libserd-0.a,
+    # libsord-0.a, libsratom-0.a, libzix-0.a + lv2 headers).
+    target_sources(myguitar_audio PRIVATE lv2_host_lilv.cpp)
     target_compile_definitions(myguitar_audio PRIVATE MYGUITAR_WITH_LILV)
-    message(FATAL_ERROR
-        "MYGUITAR_WITH_LILV=ON but lv2_host_lilv.cpp is not vendored yet. "
-        "Run scripts/fetch_deps.sh first (see third_party/README.md).")
+    target_include_directories(myguitar_audio PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/include)
+    target_link_libraries(myguitar_audio
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/lib/liblilv-0.a
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/lib/libsratom-0.a
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/lib/libsord-0.a
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/lib/libserd-0.a
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../../build/lv2-prefix/lib/libzix-0.a
+        dl
+    )
 endif()
