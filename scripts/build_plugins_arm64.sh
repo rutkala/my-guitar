@@ -78,7 +78,8 @@ pkg_config_libdir = '$PREFIX/lib/pkgconfig'
 EOF
 
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
-MESON_OPTS="--cross-file $PWD/build/android_cross.txt --buildtype=release -Dtests=disabled -Dtools=disabled -Ddocs=disabled -Dbenchmarks=disabled"
+MESON_OPTS="--cross-file $PWD/build/android_cross.txt --buildtype=release -Dtests=disabled -Dtools=disabled -Ddocs=disabled"
+# NOTE: no -Dbenchmarks — serd has no such option (CI run 8, meson 1.10).
 # serd + zix first, then sord, then sratom (dependency order).
 for lib in serd zix sord sratom; do
   if [ ! -f "$PREFIX/lib/lib${lib}-0.a" ] && [ ! -f "$PREFIX/lib/pkgconfig/${lib}-0.pc" ]; then
