@@ -14,11 +14,16 @@ if [ ! -d "third_party/lv2" ]; then
 fi
 
 echo "== serd / zix / sord / sratom (upstream drobilla, as GuitarRackCraft) =="
-for repo in serd zix sord sratom; do
+for repo in serd zix sord; do
   if [ ! -d "third_party/$repo" ]; then
     git clone "https://gitlab.com/drobilla/$repo.git" "third_party/$repo"
   fi
 done
+# sratom lives under the lv2 group, NOT drobilla — cloning it from
+# drobilla fails with "could not read Username for 'https://gitlab.com'".
+if [ ! -d "third_party/sratom" ]; then
+  git clone "https://gitlab.com/lv2/sratom.git" third_party/sratom
+fi
 
 echo "== lilv (atsushieno Android fork only — upstream lilv has no Android branch) =="
 if [ ! -d "third_party/lilv" ]; then
