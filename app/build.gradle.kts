@@ -34,6 +34,11 @@ android {
                 // Set -DMYGUITAR_WITH_LILV=ON once lilv/serd/sord are
                 // vendored (scripts/fetch_deps.sh). Default OFF = dry-only stub.
                 arguments += "-DMYGUITAR_WITH_LILV=OFF"
+                // Oboe via Prefab requires the shared STL; the default
+                // static STL fails CMake configure with CXX1212
+                // ("User is using a static STL but library requires a
+                // shared STL [//oboe/oboe]").
+                arguments += "-DANDROID_STL=c++_shared"
             }
         }
     }
