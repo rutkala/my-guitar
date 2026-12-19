@@ -28,19 +28,12 @@ public:
     bool lilvLinked() const override { return false; }
 };
 
+}  // namespace
+
 #ifdef MYGUITAR_WITH_LILV
-// Real lilv host — implemented in lv2_host_lilv.cpp (not in this slice
-// until lilv/serd/sord are vendored). That file must:
-//  - use lilv_world_load_all / lilv_world_get_all_plugins to scan,
-//  - read each plugin's TTL for ports, min/max/default, role,
-//  - instantiate with lilv_plugin_instantiate, connect audio ports,
-//  - implement atom:Path for NAM-LV2 model-file selection (Step 4),
-//  - do all of the above OFF the audio thread; process() does no
-//    allocation, no file I/O, no locking.
+// Real lilv host — implemented in lv2_host_lilv.cpp.
 Lv2Host* createLilvHost();
 #endif
-
-}  // namespace
 
 Lv2Host* createLv2Host() {
 #ifdef MYGUITAR_WITH_LILV
@@ -50,5 +43,9 @@ Lv2Host* createLv2Host() {
     return &host;
 #endif
 }
+
+#ifndef MYGUITAR_WITH_LILV
+void setLv2PluginDirs(const std::vector<std::string>& /*pluginDirs*/) {}
+#endif
 
 }  // namespace myguitar

@@ -12,17 +12,27 @@ namespace myguitar {
 // One plucked string. Sample-rate independent; call trigger() to pluck.
 class PluckedString {
 public:
+    static constexpr double kMinFrequencyHz = 20.0;
+
     PluckedString() = default;
 
+    // Allocates ring buffer capacity once for down to kMinFrequencyHz.
+    // Safe to call off the audio thread or when sample rate changes.
     void init(double frequencyHz, int sampleRate);
-    // Pluck with velocity 0..1.
+    // Re-tune without allocating (audio-thread safe after init()).
+    void setFrequency(double frequencyHz, int sampleRate);
+    // Pluck with velocity (clamped to [0, kMaxPluckVelocity]).
     void trigger(float velocity = 1.0f);
     // Render n samples, adding into out (out is NOT cleared).
     void process(float* out, int n);
     bool isActive() const { return active_; }
 
+    // Step 2 pluck cap: keep dry excitation peak <= 0.2 before the amp.
+    static constexpr float kMaxPluckVelocity = 0.2f;
+
 private:
     std::vector<float> ring_;
+    std::size_t len_ = 0;
     std::size_t pos_ = 0;
     float decay_ = 0.996f;  // per-sample loop gain; natural decay.
     float blend_ = 0.5f;    // Karplus-Strong averaging factor.

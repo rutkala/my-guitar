@@ -31,9 +31,19 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
-                // Set -DMYGUITAR_WITH_LILV=ON once lilv/serd/sord are
-                // vendored (scripts/fetch_deps.sh). Default OFF = dry-only stub.
-                arguments += "-DMYGUITAR_WITH_LILV=OFF"
+                // Enable lilv only when -PwithLilv=true AND build/lv2-prefix exists.
+                val wantLilv = project.findProperty("withLilv")?.toString()?.toBoolean() == true
+                val lv2PrefixDir = rootProject.file("build/lv2-prefix")
+                val lv2LilvArchive = rootProject.file("build/lv2-prefix/lib/liblilv-0.a")
+                val withLilv = wantLilv && lv2PrefixDir.isDirectory && lv2LilvArchive.isFile
+                if (wantLilv && !withLilv) {
+                    logger.warn(
+                        "MYGUITAR_WITH_LILV requested (-PwithLilv=true) but " +
+                            "build/lv2-prefix (with lib/liblilv-0.a) was not found; " +
+                            "building with MYGUITAR_WITH_LILV=OFF"
+                    )
+                }
+                arguments += if (withLilv) "-DMYGUITAR_WITH_LILV=ON" else "-DMYGUITAR_WITH_LILV=OFF"
                 // Oboe via Prefab requires the shared STL; the default
                 // static STL fails CMake configure with CXX1212
                 // ("User is using a static STL but library requires a

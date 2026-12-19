@@ -1,6 +1,7 @@
 package com.myguitar.app
 
 import android.content.Context
+import android.content.res.AssetManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import java.io.File
 
 // Play screen, first slice. The full fretboard (frets 0-22, ~7 visible,
 // frozen fret 0, bottom strip) lives in the web shell today and is ported
@@ -36,6 +38,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("my-guitar", Context.MODE_PRIVATE)
         electric = prefs.getBoolean("electric", false)
+
+        // Lilv cannot scan compressed APK assets in place — copy
+        // assets/plugins/ to filesDir/plugins before loading.
+        val pluginsDir = File(filesDir, "plugins")
+        val apkUpdateTime = try {
+            packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+        } catch (_: Exception) {
+            0L
+        }
+        copyAssetsRecursive(assets, "plugins", pluginsDir, apkUpdateTime)
+
+        engine.loadPlugins(pluginsDir.absolutePath)
         engine.setElectric(electric)
         val started = engine.start()
         latencyMs = engine.latencyMs()
@@ -45,10 +59,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Text("my-guitar — sound slice 2")
-                // Honest label: until a real LV2 bundle loads, Electric is
-                // the built-in amp + cab voice, NOT GxBlueAmp / GxUltraCab
-                // DSP. The status line says which is actually loaded.
-                Text(if (electric) "Electric (built-in amp + cab — GxBlueAmp/GxUltraCab not bundled yet)" else "Acoustic (dry)")
+                // Honest label: nativeStatusText() reports which real LV2
+                // plugins loaded or which are missing (passing dry audio).
+                Text(if (electric) "Electric (LV2: GxBlueAmp + GxUltraCab)" else "Acoustic (dry)")
                 Text(status)
                 Text("XRuns: $xruns (measured) — Latency: ${if (latencyMs > 0) "$latencyMs ms (measured)" else "not measured yet"}")
                 Row {
@@ -80,8 +93,42 @@ class MainActivity : ComponentActivity() {
                         Text("String ${i + 1} — ${"%.2f".format(freq)} Hz")
                     }
                 }
-                Text("Chain: dry → amp → cab → limiter → Oboe")
-                Text("Real GxBlueAmp / GxUltraCab load only when bundled for arm64 (see README).")
+                Text("Chain: dry (-12 dB) → GxBlueAmp (-6 dB) → GxUltraCab (-6 dB) → limiter (-1 dBFS) → Oboe")
+                Text("Missing LV2 plugins pass dry audio and are reported above.")
+            }
+        }
+    }
+
+    private fun copyAssetsRecursive(
+        assets: AssetManager,
+        assetPath: String,
+        targetDir: File,
+        apkUpdateTime: Long,
+    ) {
+        val entries = assets.list(assetPath) ?: return
+        if (entries.isEmpty()) return
+        if (!targetDir.exists()) targetDir.mkdirs()
+        for (entry in entries) {
+            if (entry == "README.md") continue
+            val childAsset = "$assetPath/$entry"
+            val childTarget = File(targetDir, entry)
+            val subEntries = assets.list(childAsset)
+            if (!subEntries.isNullOrEmpty()) {
+                copyAssetsRecursive(assets, childAsset, childTarget, apkUpdateTime)
+            } else {
+                val needsCopy = !childTarget.exists() ||
+                    childTarget.lastModified() < apkUpdateTime
+                if (needsCopy) {
+                    assets.open(childAsset).use { input ->
+                        childTarget.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    // Ensure .so binaries remain readable/executable if needed.
+                    if (entry.endsWith(".so")) {
+                        childTarget.setReadable(true, true)
+                    }
+                }
             }
         }
     }

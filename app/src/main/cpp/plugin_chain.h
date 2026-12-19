@@ -1,13 +1,15 @@
-// Plugin chain: dry -> amp -> cab -> limiter -> output.
+// Plugin chain: dry -> (-12 dB) -> amp -> (-6 dB) -> cab -> (-6 dB)
+// -> immediate-attack -1 dBFS gain limiter -> output.
 // v1 chain (plan §2.4), first slice = amp + cab only.
-// Amp/cab are Lv2Plugin instances when lilv is linked; until then the
-// chain is dry-only and reports that honestly (see plugin_chain.h).
-// The PLACEHOLDER amp/cab in this file is for the Linux host test ONLY
-// — it is a simple waveshaper + one-pole tone + IR convolution so the
-// chain can be exercised end to end. It is NOT GxBlueAmp / GxUltraCab
-// DSP and must never be presented as their sound.
+// Amp/cab are real Lv2Plugin instances when lilv is linked and bundles
+// are present. When a plugin is missing, the placeholder electric
+// fallback is DISABLED: the chain passes dry audio through and reports
+// the missing plugin honestly in status().
 #pragma once
 
+#include <atomic>
+#include <cmath>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -24,55 +26,67 @@ struct ChainStatus {
     bool cabLoaded = false;   // a real LV2 cab is instantiated
     std::string ampName;      // e.g. "GxBlueAmp" when loaded, else ""
     std::string cabName;      // e.g. "GxUltraCab" when loaded, else ""
-    std::string error;        // non-empty when a plugin failed to load
+    std::string error;        // non-empty when a plugin is missing / failed to load
 };
 
 class PluginChain {
 public:
-    void init(int sampleRate);
-    void setMode(ChainMode mode) { mode_ = mode; }
-    ChainMode mode() const { return mode_; }
+    // Step 2 gain staging (linear ratios; no makeup gain).
+    // Note: pluck velocity cap (0.2) is enforced in PluckedString / AudioEngine.
+    static constexpr float kPreAmpGain = 0.25118864f;      // -12 dB
+    static constexpr float kPostAmpGain = 0.50118723f;     // -6 dB
+    static constexpr float kPostCabGain = 0.50118723f;     // -6 dB
+    static constexpr float kLimiterCeiling = 0.89125094f;  // -1 dBFS
+    static constexpr float kLimiterReleaseSec = 0.050f;    // 50 ms release
 
-    // Attach real LV2 plugins (called off the audio thread, before play).
-    // Passing nullptr detaches that slot (falls back to dry for the slot).
-    void setAmp(Lv2Plugin* amp) { amp_ = amp; }
-    void setCab(Lv2Plugin* cab) { cab_ = cab; }
+    void init(int sampleRate);
+    void setMode(ChainMode mode) {
+        mode_.store(mode, std::memory_order_release);
+    }
+    ChainMode mode() const { return mode_.load(std::memory_order_acquire); }
+
+    // Attach real LV2 plugins (called off the audio thread, while stopped).
+    // Passing nullptr detaches that slot (passes dry audio for the slot).
+    void setAmp(Lv2Plugin* amp) {
+        amp_.store(amp, std::memory_order_release);
+    }
+    void setCab(Lv2Plugin* cab) {
+        cab_.store(cab, std::memory_order_release);
+    }
+    void setLoadError(const std::string& error);
     void setIr(const std::vector<float>& ir) { convolver_.setIr(ir); }
 
     // Cab bypass (phone test: cab on/off must be audible). Bypass is
     // applied in process(), not by detaching the plugin.
-    void setCabBypassed(bool bypassed) { cabBypassed_ = bypassed; }
-    bool cabBypassed() const { return cabBypassed_; }
+    void setCabBypassed(bool bypassed) {
+        cabBypassed_.store(bypassed, std::memory_order_release);
+    }
+    bool cabBypassed() const {
+        return cabBypassed_.load(std::memory_order_acquire);
+    }
 
-    // Placeholder amp/cab, host-test only. On Android this stays OFF
-    // unless explicitly enabled for debugging — never as "the electric sound".
-    void setPlaceholderAmpCab(bool enabled) { placeholder_ = enabled; }
-    void setPlaceholderGain(float gain) { placeholderGain_ = gain; }
+    // Deprecated: placeholder electric fallback is disabled so missing
+    // plugins pass dry audio and are reported honestly.
+    void setPlaceholderAmpCab(bool /*enabled*/) {}
+    void setPlaceholderGain(float /*gain*/) {}
 
-    // Process n mono samples in place. No allocation on this path.
+    // Process n mono samples in place. Lock-free, no allocation.
     void process(float* data, int n);
     ChainStatus status() const;
 
 private:
-    float softClip(float x) const;
+    void applyLimiter(float* data, int n);
+
     int sampleRate_ = 48000;
-    ChainMode mode_ = ChainMode::kDry;
-    Lv2Plugin* amp_ = nullptr;  // owned by Lv2Host, not by this chain
-    Lv2Plugin* cab_ = nullptr;
+    std::atomic<ChainMode> mode_{ChainMode::kDry};
+    std::atomic<Lv2Plugin*> amp_{nullptr};  // owned by AudioEngine, not by this chain
+    std::atomic<Lv2Plugin*> cab_{nullptr};
     Convolver convolver_;
-    bool placeholder_ = false;
-    // Built-in amp/cab gain staging, re-measured 2026-12-19 (Step 2):
-    // the first-slice placeholder sat at RMS 0.90 / peak 1.00 — the
-    // limiter was saturating almost all the time. Gain staging now:
-    // dry pluck peaks ~0.7, amp input trim 0.7, amp drive 1.1 (not 2.0),
-    // cab output trim 0.55, final limiter 0.85. Measured 2026-12-19:
-    // electric RMS 0.2286, peak 0.9058, strum RMS 0.3967 — all host-test
-    // checks pass (see native/host-test/RESULTS.md).
-    float placeholderGain_ = 1.1f;
-    float ampInputTrim_ = 0.7f;
-    float cabOutputTrim_ = 0.55f;
-    bool cabBypassed_ = false;
-    float toneState_ = 0.0f;  // one-pole low-pass state (placeholder only)
+    std::atomic<bool> cabBypassed_{false};
+    float limiterGain_ = 1.0f;
+    float limiterReleaseCoeff_ = 0.999583f;  // recomputed in init() from sampleRate_
+    mutable std::mutex errorMutex_;
+    std::string loadError_;
 };
 
 }  // namespace myguitar

@@ -7,64 +7,96 @@
 namespace myguitar {
 
 void PluginChain::init(int sampleRate) {
-    sampleRate_ = sampleRate;
+    sampleRate_ = sampleRate > 0 ? sampleRate : 48000;
     convolver_.reset();
-    toneState_ = 0.0f;
+    limiterGain_ = 1.0f;
+    limiterReleaseCoeff_ = std::exp(
+        -1.0f / (kLimiterReleaseSec * static_cast<float>(sampleRate_)));
 }
 
-float PluginChain::softClip(float x) const {
-    // tanh soft clip — placeholder amp only, and final limiter.
-    return std::tanh(x);
+void PluginChain::setLoadError(const std::string& error) {
+    std::lock_guard<std::mutex> lock(errorMutex_);
+    loadError_ = error;
+}
+
+void PluginChain::applyLimiter(float* data, int n) {
+    // Immediate-attack gain limiter at -1 dBFS, no makeup gain.
+    // Replaces the tanh placeholder limiter so peaks are caught without
+    // waveshaping distortion below threshold.
+    for (int i = 0; i < n; ++i) {
+        float x = data[i];
+        if (!std::isfinite(x)) {
+            data[i] = 0.0f;
+            continue;
+        }
+        const float absX = std::fabs(x);
+        const float targetGain =
+            absX > kLimiterCeiling ? (kLimiterCeiling / absX) : 1.0f;
+        if (targetGain < limiterGain_) {
+            limiterGain_ = targetGain;  // immediate attack
+        } else {
+            limiterGain_ =
+                targetGain + limiterReleaseCoeff_ * (limiterGain_ - targetGain);
+        }
+        data[i] = x * limiterGain_;
+    }
 }
 
 void PluginChain::process(float* data, int n) {
-    if (mode_ == ChainMode::kDry) {
-        // Dry: just the limiter (strums must not clip).
-        for (int i = 0; i < n; ++i) data[i] = softClip(data[i] * 0.85f);
+    const ChainMode mode = mode_.load(std::memory_order_acquire);
+    if (mode == ChainMode::kDry) {
+        applyLimiter(data, n);
         return;
     }
-    // Electric: amp slot, then cab slot, then limiter.
-    // Until a real LV2 amp/cab is loaded, the built-in amp/cab below is
-    // the electric voice on the phone — it is NOT GxBlueAmp / GxUltraCab
-    // DSP, and the UI must say so. It exists so Step 2 can actually
-    // sound while the GxPlugins arm64 build is being proven; when lilv
-    // loads a real plugin, that plugin takes the slot and this fallback
-    // is not used for that slot.
-    if (amp_ != nullptr) {
-        amp_->process(data, n);
-    } else {
-        // Built-in amp: input trim, gentle drive, one-pole tone.
-        for (int i = 0; i < n; ++i) {
-            float x = data[i] * ampInputTrim_ * placeholderGain_;
-            x = softClip(x);
-            // One-pole low-pass, ~4 kHz at 48 kHz.
-            toneState_ += 0.35f * (x - toneState_);
-            data[i] = toneState_;
+
+    // Electric: real LV2 amp and cab only. When either plugin is missing,
+    // pass audio dry for that slot (placeholder fallback disabled) and
+    // report the missing plugin in status().
+    Lv2Plugin* amp = amp_.load(std::memory_order_acquire);
+    if (amp != nullptr) {
+        for (int i = 0; i < n; ++i) data[i] *= kPreAmpGain;  // -12 dB
+        amp->process(data, n);
+        for (int i = 0; i < n; ++i) data[i] *= kPostAmpGain;  // -6 dB
+    }
+
+    if (!cabBypassed_.load(std::memory_order_acquire)) {
+        Lv2Plugin* cab = cab_.load(std::memory_order_acquire);
+        if (cab != nullptr) {
+            cab->process(data, n);
+            for (int i = 0; i < n; ++i) data[i] *= kPostCabGain;  // -6 dB
         }
     }
-    if (!cabBypassed_) {
-        if (cab_ != nullptr) {
-            cab_->process(data, n);
-        } else if (convolver_.hasIr()) {
-            convolver_.process(data, n);
-            for (int i = 0; i < n; ++i) data[i] *= cabOutputTrim_;
-        }
-    }
-    for (int i = 0; i < n; ++i) data[i] = softClip(data[i] * 0.85f);
+
+    applyLimiter(data, n);
 }
 
 ChainStatus PluginChain::status() const {
     ChainStatus s;
-    s.mode = mode_;
-    s.ampLoaded = amp_ != nullptr;
-    s.cabLoaded = cab_ != nullptr;
-    s.ampName = amp_ != nullptr ? amp_->name() : "";
-    s.cabName = cab_ != nullptr ? cab_->name() : "";
-    if (mode_ == ChainMode::kElectric && amp_ == nullptr && cab_ == nullptr) {
-        // Built-in amp/cab voice (not GxBlueAmp/GxUltraCab DSP) — the
-        // electric sound on the phone until the LV2 bundles are proven
-        // in CI. Not an error, but the UI must label it as built-in.
-        s.error.clear();
+    s.mode = mode_.load(std::memory_order_acquire);
+    Lv2Plugin* amp = amp_.load(std::memory_order_acquire);
+    Lv2Plugin* cab = cab_.load(std::memory_order_acquire);
+    s.ampLoaded = amp != nullptr;
+    s.cabLoaded = cab != nullptr;
+    s.ampName = amp != nullptr ? amp->name() : "";
+    s.cabName = cab != nullptr ? cab->name() : "";
+
+    std::string extraError;
+    {
+        std::lock_guard<std::mutex> lock(errorMutex_);
+        extraError = loadError_;
+    }
+
+    if (!s.ampLoaded || !s.cabLoaded) {
+        std::string missing;
+        if (!s.ampLoaded) missing += "GxBlueAmp";
+        if (!s.cabLoaded) {
+            if (!missing.empty()) missing += ", ";
+            missing += "GxUltraCab";
+        }
+        if (s.mode == ChainMode::kElectric) {
+            s.error = "missing: " + missing + " (passing dry audio)";
+            if (!extraError.empty()) s.error += " — " + extraError;
+        }
     }
     return s;
 }

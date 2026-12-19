@@ -4,17 +4,24 @@
 //
 // Rules: all scanning / instantiation happens OFF the audio thread.
 // process() does no allocation, no file I/O, no locking — it just runs
-// the instantiated plugin on the pre-connected buffers.
+// the instantiated plugin on the pre-allocated scratch buffers.
 // Control ports are set from their TTL defaults at instantiate time;
-// the generic slider UI (Step 3) drives setParam() off the audio thread.
-// GxUltraCab is STEREO (in/out + in1/out1): the host feeds the same
+// AudioEngine sets BYPASS=0 on GxBlueAmp / GxUltraCab after instantiate.
+// GxUltraCab is STEREO (2 inputs / 2 outputs): the host feeds the same
 // mono signal to both inputs and mixes both outputs (average) back
 // to mono, so a mono guitar chain works with a stereo cab.
 // GxUltraCab takes NO IR file (Faust filter cab sim) — do not pass one.
 #ifdef MYGUITAR_WITH_LILV
 
+#include <dirent.h>
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <map>
+#include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,8 +39,16 @@ constexpr const char* kLv2CoreControlPort =
     "http://lv2plug.in/ns/lv2core#ControlPort";
 constexpr const char* kLv2CoreInputPort =
     "http://lv2plug.in/ns/lv2core#InputPort";
-constexpr const char* kLv2CoreOutputPort =
-    "http://lv2plug.in/ns/lv2core#OutputPort";
+
+constexpr std::size_t kMaxScratchFrames = 8192;
+
+std::mutex g_dirsMutex;
+std::vector<std::string> g_pluginDirs;
+
+bool endsWith(const std::string& s, const std::string& suffix) {
+    return s.size() >= suffix.size() &&
+           s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
 
 class LilvPluginImpl final : public Lv2Plugin {
 public:
@@ -41,13 +56,21 @@ public:
                    std::vector<float> controlValues,
                    std::vector<uint32_t> audioInPorts,
                    std::vector<uint32_t> audioOutPorts,
-                   bool stereo)
+                   std::map<std::string, uint32_t> paramIndex)
         : instance_(instance),
           name_(std::move(name)),
           controls_(std::move(controlValues)),
           audioIn_(std::move(audioInPorts)),
           audioOut_(std::move(audioOutPorts)),
-          stereo_(stereo) {}
+          paramIndex_(std::move(paramIndex)),
+          inScratch_(kMaxScratchFrames, 0.0f),
+          outScratch_(kMaxScratchFrames, 0.0f) {
+        // Connect control ports once (off the audio thread).
+        for (const auto& kv : paramIndex_) {
+            lilv_instance_connect_port(instance_, kv.second,
+                                       &controls_[kv.second]);
+        }
+    }
 
     ~LilvPluginImpl() override {
         if (instance_) {
@@ -57,28 +80,34 @@ public:
     }
 
     void process(float* data, int n) override {
-        if (!instance_) return;
-        if (audioOut_.size() <= 1) {
-            // Mono plugin: connect ports to this block's buffer, run once.
-            connectPorts(data, scratch_.data());
-            lilv_instance_run(instance_, static_cast<uint32_t>(n));
-            return;
-        }
-        // Stereo plugin: run in place on data for out0, and into a
-        // scratch buffer for out1, then average. Scratch is pre-sized
-        // at instantiate time (max block 8192); larger blocks run in
-        // chunks so process() never allocates.
+        if (!instance_ || !data || n <= 0 || audioOut_.empty()) return;
+        // Process in chunks bounded by pre-allocated scratch buffers so
+        // process() never allocates. Feeding mono via inScratch_ avoids
+        // aliasing when a stereo plugin writes out0 before reading in1
+        // or when a mono plugin is not safe for in-place processing.
         int done = 0;
         while (done < n) {
-            const int chunk =
-                std::min<int>(n - done, static_cast<int>(scratch_.size()));
-            std::memcpy(scratch_.data(), data + done,
-                        static_cast<size_t>(chunk) * sizeof(float));
-            // Reconnect ports for this chunk's buffers.
-            connectPorts(data + done, scratch_.data());
+            const int chunk = std::min<int>(
+                n - done, static_cast<int>(kMaxScratchFrames));
+            std::memcpy(inScratch_.data(), data + done,
+                        static_cast<std::size_t>(chunk) * sizeof(float));
+            // Feed the same mono signal to all audio input ports.
+            for (uint32_t p : audioIn_) {
+                lilv_instance_connect_port(instance_, p, inScratch_.data());
+            }
+            // Route out0 -> caller buffer, additional outputs -> outScratch_.
+            for (std::size_t i = 0; i < audioOut_.size(); ++i) {
+                lilv_instance_connect_port(
+                    instance_, audioOut_[i],
+                    i == 0 ? (data + done) : outScratch_.data());
+            }
             lilv_instance_run(instance_, static_cast<uint32_t>(chunk));
-            for (int i = 0; i < chunk; ++i) {
-                data[done + i] = 0.5f * (data[done + i] + scratch_[i]);
+            if (audioOut_.size() >= 2) {
+                // Mix stereo (or dual-output) back to mono.
+                for (int i = 0; i < chunk; ++i) {
+                    data[done + i] =
+                        0.5f * (data[done + i] + outScratch_[static_cast<std::size_t>(i)]);
+                }
             }
             done += chunk;
         }
@@ -99,31 +128,12 @@ public:
         return 0.0f;
     }
 
+    bool hasParam(const std::string& symbol) const override {
+        return paramIndex_.find(symbol) != paramIndex_.end();
+    }
+
     std::string name() const override { return name_; }
     bool isLoaded() const override { return instance_ != nullptr; }
-
-    // Called once, off the audio thread, after instantiate: connect all
-    // ports to the host buffers (mono data buffer + scratch for stereo).
-    void connectPorts(float* data, float* scratch) {
-        // Audio inputs all point at the same mono buffer.
-        for (uint32_t p : audioIn_) {
-            lilv_instance_connect_port(instance_, p, data);
-        }
-        // Audio outputs: first -> data, rest -> scratch.
-        for (size_t i = 0; i < audioOut_.size(); ++i) {
-            lilv_instance_connect_port(instance_, audioOut_[i],
-                                       i == 0 ? data : scratch);
-        }
-        // Control ports point at the controls_ array (indexed by port).
-        for (const auto& kv : paramIndex_) {
-            lilv_instance_connect_port(instance_, kv.second,
-                                       &controls_[kv.second]);
-        }
-    }
-
-    void setParamIndex(std::map<std::string, uint32_t> index) {
-        paramIndex_ = std::move(index);
-    }
 
 private:
     LilvInstance* instance_ = nullptr;
@@ -131,20 +141,19 @@ private:
     std::vector<float> controls_;  // indexed by port index
     std::vector<uint32_t> audioIn_;
     std::vector<uint32_t> audioOut_;
-    bool stereo_ = false;
-    std::vector<float> scratch_ = std::vector<float>(8192, 0.0f);
     std::map<std::string, uint32_t> paramIndex_;  // symbol -> port index
+    std::vector<float> inScratch_;
+    std::vector<float> outScratch_;
 };
 
 class LilvHostImpl final : public Lv2Host {
 public:
-    explicit LilvHostImpl(std::vector<std::string> pluginDirs)
-        : pluginDirs_(std::move(pluginDirs)) {
+    LilvHostImpl() {
         world_ = lilv_world_new();
-        for (const auto& dir : pluginDirs_) {
-            lilv_world_add_bundle_path(world_, dir.c_str());
+        if (world_) {
+            lilv_world_load_specifications(world_);
+            lilv_world_load_plugin_classes(world_);
         }
-        lilv_world_load_all(world_);
     }
 
     ~LilvHostImpl() override {
@@ -152,42 +161,81 @@ public:
     }
 
     std::vector<Lv2PluginInfo> scan(
-        const std::vector<std::string>& /*pluginDirs*/) override {
+        const std::vector<std::string>& pluginDirs) override {
         std::vector<Lv2PluginInfo> out;
+        if (!world_) {
+            lastError_ = "lilv_world_new() failed";
+            return out;
+        }
+        lastError_.clear();
+
+        std::vector<std::string> dirs = pluginDirs;
+        if (dirs.empty()) {
+            std::lock_guard<std::mutex> lock(g_dirsMutex);
+            dirs = g_pluginDirs;
+        }
+
+        int bundlesLoaded = 0;
+        for (const auto& dir : dirs) {
+            bundlesLoaded += loadBundlesInDir(dir);
+        }
+
         const LilvPlugins* plugins = lilv_world_get_all_plugins(world_);
-        LILV_FOREACH(plugins, it, plugin) {
-            Lv2PluginInfo info;
-            LilvNode* uri = lilv_plugin_get_uri(plugin);
-            info.uri = lilv_node_as_string(uri);
-            const LilvNode* name = lilv_plugin_get_name(plugin);
-            info.name = name ? lilv_node_as_string(name) : info.uri;
-            info.available = true;
-            // Role by name (GxBlueAmp -> amp, GxUltraCab -> cab).
-            // A TTL-class based role check is a Step 3 refinement.
-            info.role = "utility";
-            if (info.name.find("Amp") != std::string::npos ||
-                info.name.find("Plexi") != std::string::npos) {
-                info.role = "amp";
-            } else if (info.name.find("Cab") != std::string::npos) {
-                info.role = "cab";
+        if (plugins) {
+            LILV_FOREACH(plugins, it, plugins) {
+                const LilvPlugin* plugin = lilv_plugins_get(plugins, it);
+                if (!plugin) continue;
+                Lv2PluginInfo info;
+                // lilv_plugin_get_uri returns a borrowed const node — do NOT free.
+                const LilvNode* uri = lilv_plugin_get_uri(plugin);
+                info.uri = uri ? lilv_node_as_string(uri) : "";
+                // lilv_plugin_get_name returns an owned node — MUST free.
+                LilvNode* name = lilv_plugin_get_name(plugin);
+                info.name = name ? lilv_node_as_string(name) : info.uri;
+                if (name) lilv_node_free(name);
+                // lilv_plugin_get_bundle_uri returns a borrowed const node — do NOT free.
+                const LilvNode* bundleUri = lilv_plugin_get_bundle_uri(plugin);
+                if (bundleUri) {
+                    const char* str = lilv_node_as_string(bundleUri);
+                    if (str) info.bundlePath = str;
+                }
+                info.available = true;
+                info.role = "utility";
+                if (info.name.find("Amp") != std::string::npos ||
+                    info.name.find("Plexi") != std::string::npos) {
+                    info.role = "amp";
+                } else if (info.name.find("Cab") != std::string::npos) {
+                    info.role = "cab";
+                }
+                out.push_back(std::move(info));
             }
-            out.push_back(std::move(info));
-            lilv_node_free(uri);
+        }
+        if (out.empty()) {
+            lastError_ = "no LV2 plugins found";
+            if (bundlesLoaded == 0 && !dirs.empty()) {
+                lastError_ += " in " + dirs.front();
+            }
         }
         return out;
     }
 
     Lv2Plugin* instantiate(const std::string& uri, int sampleRate) override {
+        if (!world_) {
+            lastError_ = "lilv world not initialized";
+            return nullptr;
+        }
         const LilvPlugins* plugins = lilv_world_get_all_plugins(world_);
         const LilvPlugin* plugin = nullptr;
-        LILV_FOREACH(plugins, it, p) {
-            LilvNode* u = lilv_plugin_get_uri(p);
-            if (uri == lilv_node_as_string(u)) {
-                plugin = p;
-                lilv_node_free(u);
-                break;
+        if (plugins) {
+            LILV_FOREACH(plugins, it, plugins) {
+                const LilvPlugin* p = lilv_plugins_get(plugins, it);
+                if (!p) continue;
+                const LilvNode* u = lilv_plugin_get_uri(p);
+                if (u && uri == lilv_node_as_string(u)) {
+                    plugin = p;
+                    break;
+                }
             }
-            lilv_node_free(u);
         }
         if (!plugin) {
             lastError_ = "LV2 plugin not found: " + uri;
@@ -210,12 +258,13 @@ public:
         for (uint32_t i = 0; i < numPorts; ++i) {
             const LilvPort* port = lilv_plugin_get_port_by_index(plugin, i);
             const bool isAudio = lilv_port_is_a(plugin, port, audioClass);
-            const bool isControl =
-                lilv_port_is_a(plugin, port, controlClass);
+            const bool isControl = lilv_port_is_a(plugin, port, controlClass);
             const bool isInput = lilv_port_is_a(plugin, port, inputClass);
             if (isAudio) {
                 (isInput ? audioIn : audioOut).push_back(i);
             } else if (isControl) {
+                // Start all controls at TTL defaults. Caller overrides
+                // BYPASS=0 on GxBlueAmp / GxUltraCab after instantiate.
                 LilvNode* def = nullptr;
                 LilvNode* min = nullptr;
                 LilvNode* max = nullptr;
@@ -224,10 +273,11 @@ public:
                 if (def) lilv_node_free(def);
                 if (min) lilv_node_free(min);
                 if (max) lilv_node_free(max);
-                LilvNode* sym = lilv_port_get_symbol(plugin, port);
+                // lilv_port_get_symbol returns a borrowed const node — do NOT free.
+                const LilvNode* sym = lilv_port_get_symbol(plugin, port);
                 if (sym) {
-                    paramIndex[lilv_node_as_string(sym)] = i;
-                    lilv_node_free(sym);
+                    const char* symStr = lilv_node_as_string(sym);
+                    if (symStr) paramIndex[symStr] = i;
                 }
             }
         }
@@ -235,13 +285,15 @@ public:
         lilv_node_free(controlClass);
         lilv_node_free(inputClass);
 
-        const LilvNode* name = lilv_plugin_get_name(plugin);
-        std::string nameStr =
-            name ? lilv_node_as_string(name) : uri;
-        auto* impl = new LilvPluginImpl(instance, nameStr, controls,
-                                        audioIn, audioOut,
-                                        audioOut.size() > 1);
-        impl->setParamIndex(std::move(paramIndex));
+        LilvNode* name = lilv_plugin_get_name(plugin);
+        std::string nameStr = name ? lilv_node_as_string(name) : uri;
+        if (name) lilv_node_free(name);
+
+        auto* impl = new LilvPluginImpl(instance, std::move(nameStr),
+                                        std::move(controls),
+                                        std::move(audioIn),
+                                        std::move(audioOut),
+                                        std::move(paramIndex));
         lilv_instance_activate(instance);
         return impl;
     }
@@ -250,19 +302,59 @@ public:
     bool lilvLinked() const override { return true; }
 
 private:
+    int loadBundlesInDir(const std::string& dirPath) {
+        if (dirPath.empty()) return 0;
+        DIR* dir = opendir(dirPath.c_str());
+        if (!dir) {
+            lastError_ = "cannot open plugin dir: " + dirPath;
+            return 0;
+        }
+        int loaded = 0;
+        while (struct dirent* ent = readdir(dir)) {
+            const std::string name = ent->d_name;
+            if (name == "." || name == ".." || !endsWith(name, ".lv2")) {
+                continue;
+            }
+            std::string fullPath = dirPath;
+            if (!endsWith(fullPath, "/")) fullPath += "/";
+            fullPath += name;
+            struct stat st {};
+            if (stat(fullPath.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+                continue;
+            }
+            if (loadedBundles_.count(fullPath) > 0) {
+                ++loaded;
+                continue;
+            }
+            // lilv_world_load_bundle expects a file:// URI with trailing '/'.
+            const std::string withSlash = fullPath + "/";
+            LilvNode* bundleUri =
+                lilv_new_file_uri(world_, nullptr, withSlash.c_str());
+            if (bundleUri) {
+                lilv_world_load_bundle(world_, bundleUri);
+                lilv_node_free(bundleUri);
+                loadedBundles_.insert(fullPath);
+                ++loaded;
+            }
+        }
+        closedir(dir);
+        return loaded;
+    }
+
     LilvWorld* world_ = nullptr;
-    std::vector<std::string> pluginDirs_;
+    std::set<std::string> loadedBundles_;
     std::string lastError_;
 };
 
 }  // namespace
 
+void setLv2PluginDirs(const std::vector<std::string>& pluginDirs) {
+    std::lock_guard<std::mutex> lock(g_dirsMutex);
+    g_pluginDirs = pluginDirs;
+}
+
 Lv2Host* createLilvHost() {
-    // Plugin dirs are set by the app at startup (assets/plugins copied
-    // to the app-private files dir, plus any user-imported bundles).
-    // The dirs are passed via a static set by the JNI layer before the
-    // first scan; default is the bundled assets path.
-    static LilvHostImpl host({"/data/data/com.myguitar.app/files/plugins"});
+    static LilvHostImpl host;
     return &host;
 }
 

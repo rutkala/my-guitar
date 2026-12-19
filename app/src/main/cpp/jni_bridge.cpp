@@ -2,6 +2,7 @@
 // Keep this thin: no allocation, no file I/O here; the engine owns state.
 #include <jni.h>
 
+#include <string>
 #include <vector>
 
 #include "audio_engine.h"
@@ -11,6 +12,17 @@ myguitar::AudioEngine g_engine;
 }
 
 extern "C" {
+
+JNIEXPORT jboolean JNICALL
+Java_com_myguitar_app_AudioEngine_nativeLoadPlugins(JNIEnv* env, jobject,
+                                                    jstring pluginDir) {
+    if (!pluginDir) return JNI_FALSE;
+    const char* chars = env->GetStringUTFChars(pluginDir, nullptr);
+    if (!chars) return JNI_FALSE;
+    std::string dir(chars);
+    env->ReleaseStringUTFChars(pluginDir, chars);
+    return g_engine.loadPlugins(dir) ? JNI_TRUE : JNI_FALSE;
+}
 
 JNIEXPORT jboolean JNICALL
 Java_com_myguitar_app_AudioEngine_nativeStart(JNIEnv*, jobject) {

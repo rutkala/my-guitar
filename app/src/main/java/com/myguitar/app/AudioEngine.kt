@@ -1,8 +1,9 @@
 package com.myguitar.app
 
 // JNI bridge to the C++ audio engine (app/src/main/cpp/audio_engine).
-// All calls are UI-thread safe by design: the native side only writes
-// lock-free state from pluck()/setMode(). No file I/O on the audio thread.
+// pluck()/setElectric()/setCabBypassed() are lock-free / atomic on the native
+// side. loadPlugins() does file scanning/instantiation and must be called off
+// the audio thread while stopped (before start()).
 class AudioEngine {
     companion object {
         init {
@@ -10,6 +11,7 @@ class AudioEngine {
         }
     }
 
+    external fun nativeLoadPlugins(pluginDir: String): Boolean
     external fun nativeStart(): Boolean
     external fun nativeStop()
     external fun nativePluck(stringIndex: Int, frequencyHz: Double, velocity: Float)
@@ -20,9 +22,10 @@ class AudioEngine {
     external fun nativeSetCabBypassed(bypassed: Boolean)
     external fun nativeLatencyMs(): Int
 
+    fun loadPlugins(pluginDir: String): Boolean = nativeLoadPlugins(pluginDir)
     fun start(): Boolean = nativeStart()
     fun stop() = nativeStop()
-    fun pluck(stringIndex: Int, frequencyHz: Double, velocity: Float = 1f) =
+    fun pluck(stringIndex: Int, frequencyHz: Double, velocity: Float = 0.2f) =
         nativePluck(stringIndex, frequencyHz, velocity)
     fun setElectric(electric: Boolean) = nativeSetElectric(electric)
     fun setCabBypassed(bypassed: Boolean) = nativeSetCabBypassed(bypassed)

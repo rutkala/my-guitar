@@ -24,15 +24,15 @@ data class Preset(
 )
 
 object BuiltInPresets {
-    // Clean: GxBlueAmp (Fender Princeton/Champ clean) + GxUltraCab.
+    // Clean: GxBlueAmp (Fender Princeton/Champ clean) + GxUltraCab (Faust cab sim, no IR).
     val clean = Preset(
         id = "clean",
         name = "Clean",
         chain = listOf(
-            PluginSlot("amp", "http://guitarix.sourceforge.net/plugins/gx_BlueAmp#BlueAmp", "GxBlueAmp"),
-            PluginSlot("cab", "http://guitarix.sourceforge.net/plugins/gx_UltraCab#UltraCab", "GxUltraCab"),
+            PluginSlot("amp", "http://guitarix.sourceforge.net/plugins/gx_blueamp_#_blueamp_", "GxBlueAmp"),
+            PluginSlot("cab", "http://guitarix.sourceforge.net/plugins/gx_ultracab_#_ultracab_", "GxUltraCab"),
         ),
-        irFile = "irs/clean-1x12.wav",
+        irFile = null,
     )
     // Crunch: GxSD1 drive in front of GxPlexi, then cab. Step 3.
     val crunch = Preset(
@@ -41,9 +41,9 @@ object BuiltInPresets {
         chain = listOf(
             PluginSlot("drive", "http://guitarix.sourceforge.net/plugins/gx_SD1#SD1", "GxSD1"),
             PluginSlot("amp", "http://guitarix.sourceforge.net/plugins/gx_Plexi#Plexi", "GxPlexi"),
-            PluginSlot("cab", "http://guitarix.sourceforge.net/plugins/gx_UltraCab#UltraCab", "GxUltraCab"),
+            PluginSlot("cab", "http://guitarix.sourceforge.net/plugins/gx_ultracab_#_ultracab_", "GxUltraCab"),
         ),
-        irFile = "irs/crunch-4x12.wav",
+        irFile = null,
     )
     val all = listOf(clean, crunch)
 }
