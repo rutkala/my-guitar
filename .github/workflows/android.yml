@@ -105,12 +105,12 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
       - name: Fetch native deps (lilv stack + GxPlugins + GuitarRackCraft patches)
-        run: ./scripts/fetch_deps.sh
+        run: bash ./scripts/fetch_deps.sh
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
 
       - name: Build GxBlueAmp + GxUltraCab for arm64-v8a
-        run: ./scripts/build_plugins_arm64.sh
+        run: bash ./scripts/build_plugins_arm64.sh
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
 

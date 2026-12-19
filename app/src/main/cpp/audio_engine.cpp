@@ -69,9 +69,10 @@ bool AudioEngine::start() {
 
     // Buffer = 2 bursts, per the low-latency checklist.
     // Oboe 1.9 returns ResultWithValue<T> for these getters.
-    auto burstResult = stream_->getFramesPerBurst();
-    const int32_t burst =
-        burstResult.error() == oboe::Result::OK ? burstResult.value() : 0;
+    // Oboe 1.9 is inconsistent: getFramesPerBurst() returns a plain
+    // int32_t, while calculateLatencyMillis() and getXRunCount() return
+    // ResultWithValue<T> (see below).
+    const int32_t burst = stream_->getFramesPerBurst();
     if (burst > 0) {
         stream_->setBufferSizeInFrames(2 * burst);
         latencyFrames_ = 2 * burst;  // floor: buffer size; refined below
