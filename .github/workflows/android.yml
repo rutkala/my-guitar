@@ -43,6 +43,13 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # v3 defaults to installing the obsolete "tools" package, which
+          # Google removed from the SDK repository; sdkmanager then fails
+          # with "Failed to find package 'tools'". Empty means install
+          # nothing here; the next step installs exactly what the build
+          # needs (platform-tools, android-35, build-tools, NDK, CMake).
+          packages: ""
 
       - name: Install SDK packages (API 35, NDK 28.2, CMake 3.22.1)
         run: |
